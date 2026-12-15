@@ -145,7 +145,7 @@ object AiAnalyzer {
             "anthropic" -> {
                 val body = JSONObject().apply {
                     put("model", model)
-                    put("max_tokens", 600)
+                    put("max_tokens", 300)
                     put("system", "只输出 JSON。")
                     put("messages", JSONArray().put(JSONObject().apply {
                         put("role", "user")
@@ -163,7 +163,7 @@ object AiAnalyzer {
                     put("model", model)
                     put("instructions", "只输出 JSON。")
                     put("input", prompt)
-                    put("max_output_tokens", 600)
+                    put("max_output_tokens", 300)
                 }
                 val json = JSONObject(requestText(open(config, "/responses", "POST"), body))
                 json.optString("output_text").takeIf { it.isNotBlank() }
@@ -184,7 +184,7 @@ object AiAnalyzer {
                 val body = JSONObject().apply {
                     put("model", model)
                     put("temperature", 0.9)
-                    put("max_tokens", 600)
+                    put("max_tokens", 300)
                     put("messages", JSONArray().apply {
                         put(JSONObject().apply {
                             put("role", "system")
