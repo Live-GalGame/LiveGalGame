@@ -13,8 +13,9 @@ import java.net.URL
  * API Key 只保存在本机 SharedPreferences，只发往用户自己配置的接口地址。
  */
 data class AiConfig(
-    val baseUrl: String = "https://api.openai.com/v1",
-    val model: String = "gpt-4o-mini",
+    // 默认 DeepSeek 预设：用户只需填 API Key
+    val baseUrl: String = "https://api.deepseek.com/v1",
+    val model: String = "deepseek-chat",
     val apiKey: String = "",
     val autoAnalyze: Boolean = false
 )
