@@ -408,30 +408,10 @@ fun CameraScreen(
                     val text = JSONObject(it).getString("text")
                     if (text.isNotBlank()) {
                         Log.d("Vosk", "onFinalResult: $text")
-                        val chosen = aiLastChosenState.value
-                        val isOwnVoice = System.currentTimeMillis() <
-                            aiSuppressUntilState.value ||
-                            (chosen.isNotBlank() &&
-                                (chosen.contains(text) || text.contains(chosen)))
-                        when {
-                            isOwnVoice ->
-                                Log.d("Vosk", "ignore own spoken reply: $text")
-                            aiAwaitingReplyState.value && text.isNotBlank() -> {
-                                // 使用者说完回答了：关闭当前选项，继续听对方下一句
-                                Log.d("Vosk", "user replied, close options: $text")
-                                aiAwaitingReplyState.value = false
-                                aiGenerationState.value++
-                                aiOptionsState.value = emptyList()
-                                aiErrorState.value = null
-                                recognizedSentences.clear()
-                                recognizedSentences.add("▶ " + text)
-                            }
-                            else -> {
-                                recognizedSentences.add(text) // 添加完整句子
-                                // 除使用者的话外，只要听到内容就给出回答选项
-                                if (text.isNotBlank() &&
-                                    AiSettings.load(context).autoAnalyze) analyzeAi()
-                            }
+                        // 不判断谁说的：只要听到一句话，就给出回答选项
+                        if (text.isNotBlank()) {
+                            recognizedSentences.add(text)
+                            if (AiSettings.load(context).autoAnalyze) analyzeAi()
                         }
                         currentPartialText = "" // 清空部分结果
                         onRecognizedText(text, true)
