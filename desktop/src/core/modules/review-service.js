@@ -1,4 +1,5 @@
 import { renderPromptTemplate } from './prompt-manager.js';
+import { buildThinkingParams } from './llm-params.js';
 
 const DEFAULT_REVIEW_TIMEOUT_MS = 1000 * 20;
 
@@ -616,7 +617,8 @@ export default class ReviewService {
                 messages: [{ role: 'user', content: prompt }],
                 max_tokens: 20000, // 按 200k context 来，给足输出空间
                 stream: true,
-                thinking: { type: 'enabled' }  // 启用 GLM-4.7 深度思考
+                // 深度思考只传给支持的服务商（GLM/DeepSeek/OpenAI 推理模型）
+                ...buildThinkingParams(this.currentLLMConfig, this.currentLLMConfig.model_name, 'on')
             }, { signal: controller.signal });
 
             let chunkCount = 0;
