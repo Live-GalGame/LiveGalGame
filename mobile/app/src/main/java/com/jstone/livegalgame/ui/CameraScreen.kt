@@ -350,6 +350,8 @@ fun CameraScreen(
     // 说完即关闭选项（不管他说的是不是选项里的话），然后继续听对方
     val aiAwaitingReplyState = remember { mutableStateOf(false) }
     val aiGenerationState = remember { mutableStateOf(0) }
+    val aiPartialJobState = remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val aiLastPartialState = remember { mutableStateOf("") }
     val aiLastChosenState = remember { mutableStateOf("") }
 
     // 启动应用就自动开启常驻分析（填过 Key 的情况下）
@@ -360,7 +362,7 @@ fun CameraScreen(
         }
     }
 
-    fun analyzeAi(manual: Boolean = false) {
+    fun analyzeAi(manual: Boolean = false, extraSentence: String = "") {
         val config = AiSettings.load(context)
         if (config.apiKey.isBlank()) {
             if (manual) showAiSettings = true
@@ -369,7 +371,9 @@ fun CameraScreen(
         if (aiLoadingState.value) return
         // 还没听到对方说话时不分析：刚开机上下文为空，
         // AI 只会编一堆没头没尾的选项（如截图里那种）
-        val hasRealSentence = recognizedSentences.any {
+        val contextSentences = recognizedSentences.toList() +
+            listOf(extraSentence).filter { it.isNotBlank() }
+        val hasRealSentence = contextSentences.any {
             !it.startsWith("▶") && it.isNotBlank()
         }
         if (!hasRealSentence) {
@@ -384,7 +388,7 @@ fun CameraScreen(
             try {
                 val options = AiAnalyzer.analyze(
                     config = config,
-                    sentences = recognizedSentences.toList(),
+                    sentences = contextSentences,
                     affectionPercent = (affectionState.value * 100).roundToInt()
                 )
                 // 使用者已经开口回答了，这批选项作废，不再弹出
@@ -409,6 +413,8 @@ fun CameraScreen(
                     if (text.isNotBlank()) {
                         Log.d("Vosk", "onFinalResult: $text")
                         // 不判断谁说的：只要听到一句话，就给出回答选项
+                        aiPartialJobState.value?.cancel()
+                        aiErrorState.value = null
                         if (text.isNotBlank()) {
                             recognizedSentences.add(text)
                             if (AiSettings.load(context).autoAnalyze) analyzeAi()
@@ -431,6 +437,21 @@ fun CameraScreen(
                     if (partialText.isNotBlank()) {
                         onRecognizedText(partialText, false)
                         bumpAffection()
+                        aiErrorState.value = null
+                        // 不等整句说完： partial 停顿 700ms 就先分析，
+                        // 否则要等 Vosk 给 final，触发太慢
+                        if (AiSettings.load(context).autoAnalyze &&
+                            partialText != aiLastPartialState.value
+                        ) {
+                            aiPartialJobState.value?.cancel()
+                            aiPartialJobState.value = coroutineScope.launch {
+                                delay(700)
+                                if (currentPartialText == partialText) {
+                                    aiLastPartialState.value = partialText
+                                    analyzeAi(extraSentence = partialText)
+                                }
+                            }
+                        }
                     }
                 } catch (e: Exception) {
                     // 忽略解析错误
@@ -1225,19 +1246,6 @@ private fun CameraScreenContent(
                     }
                     TextButton(onClick = onAiSettings, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp), modifier = Modifier.height(btnHeight)) {
                         Text(text = "AI设置", fontSize = 12.sp, color = Color.White)
-                    }
-
-                    // SVG 图像按钮（image2.svg 对应的资源名假定为 R.drawable.image2）
-                    TextButton(onClick = {
-                        Log.d("CameraScreen", "Image button clicked")
-                        onManageTriggers()
-                    }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp), modifier = Modifier.height(btnHeight)) {
-                        Image(
-                            painter = painterResource(id = R.drawable.image2),
-                            contentDescription = "image2",
-                            modifier = Modifier.width(18.dp).height(18.dp),
-                            colorFilter = ColorFilter.tint(Color.White)
-                        )
                     }
 
                     // 新增的图像按钮集合：image4, image5, image7, image8
