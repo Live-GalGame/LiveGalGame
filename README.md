@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/JStone2934/LiveGalGame/tags">下载</a> •
+  <a href="https://github.com/Live-GalGame/LiveGalGame/releases">下载</a> •
   <a href="#移动端">移动端</a> •
   <a href="#桌面端">桌面端</a> •
   <a href="https://www.bilibili.com/video/BV15Q1jBQEzq">B站演示</a>
@@ -69,7 +69,7 @@
 
 ### 下载
 
-- **GitHub Release**: [点击下载](https://github.com/JStone2934/LiveGalGame/tags)
+- **GitHub Release**: [点击下载](https://github.com/Live-GalGame/LiveGalGame/releases)
 - **夸克网盘**: https://pan.quark.cn/s/1000136902b5
 - **百度网盘**: https://pan.baidu.com/s/1Bpt2DZNvjzT6BpKr8RyG-A?pwd=94g6
 [![Get it on F-Droid](https://fdroid.gitlab.io/artwork/badge/get-it-on.png)](https://f-droid.org/packages/com.jstone.livegalgame/)
@@ -133,7 +133,7 @@ B站视频：[【修复了GalGame玩家和女生聊天没有字幕的Bug】](htt
 ---
 
 ## 🤝 加入我们
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/JStone2934/LiveGalGame)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/Live-GalGame/LiveGalGame)
 可以先通过 deepwiki 看一下项目进展！
 **QQ 群：1074602400**
 
@@ -145,5 +145,5 @@ B站视频：[【修复了GalGame玩家和女生聊天没有字幕的Bug】](htt
 
 ## 📄 License
 
-本项目采用开源协议，详见 [LICENSE](./mobile/LICENSE)。
+本项目采用开源协议，详见 [LICENSE](./LICENSE)。
 
