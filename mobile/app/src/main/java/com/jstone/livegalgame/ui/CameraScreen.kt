@@ -348,13 +348,30 @@ fun CameraScreen(
     val aiSuppressUntilState = remember { mutableStateOf(0L) }
     val aiLastChosenState = remember { mutableStateOf("") }
 
-    fun analyzeAi() {
+    // 启动应用就自动开启常驻分析（填过 Key 的情况下）
+    LaunchedEffect(Unit) {
+        val config = AiSettings.load(context)
+        if (config.apiKey.isNotBlank() && !config.autoAnalyze) {
+            AiSettings.save(context, config.copy(autoAnalyze = true))
+        }
+    }
+
+    fun analyzeAi(manual: Boolean = false) {
         val config = AiSettings.load(context)
         if (config.apiKey.isBlank()) {
-            showAiSettings = true
+            if (manual) showAiSettings = true
             return
         }
         if (aiLoadingState.value) return
+        // 还没听到对方说话时不分析：刚开机上下文为空，
+        // AI 只会编一堆没头没尾的选项（如截图里那种）
+        val hasRealSentence = recognizedSentences.any {
+            !it.startsWith("▶") && it.trim().length >= 2
+        }
+        if (!hasRealSentence) {
+            if (manual) aiErrorState.value = "还没听到对方说话，先等一句"
+            return
+        }
         aiLoadingState.value = true
         aiErrorState.value = null
         coroutineScope.launch {
@@ -391,7 +408,9 @@ fun CameraScreen(
                         } else {
                             recognizedSentences.add(text) // 添加完整句子
                             // 常驻监听：对方说完一句就自动分析，循环往复
-                            if (AiSettings.load(context).autoAnalyze) analyzeAi()
+                            // 太短的多半是噪音误识别，不触发
+                            if (text.trim().length >= 2 &&
+                                AiSettings.load(context).autoAnalyze) analyzeAi()
                         }
                         currentPartialText = "" // 清空部分结果
                         onRecognizedText(text, true)
@@ -882,7 +901,7 @@ fun CameraScreen(
         aiOptions = aiOptionsState.value,
         aiLoading = aiLoadingState.value,
         aiError = aiErrorState.value,
-        onAiAnalyze = ::analyzeAi,
+        onAiAnalyze = { analyzeAi(manual = true) },
         onAiSettings = { showAiSettings = true },
         onAiOptionSelected = { option ->
             affectionState.value =
