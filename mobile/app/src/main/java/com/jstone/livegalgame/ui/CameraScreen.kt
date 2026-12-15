@@ -343,6 +343,10 @@ fun CameraScreen(
     val aiLoadingState = remember { mutableStateOf(false) }
     val aiErrorState = remember { mutableStateOf<String?>(null) }
     var showAiSettings by remember { mutableStateOf(false) }
+    // 选完回复后自己会把这句说出口：这段时间识别到的多半是自己的声音，
+    // 要忽略，否则会把自己的回复当成对方的话再分析一遍
+    val aiSuppressUntilState = remember { mutableStateOf(0L) }
+    val aiLastChosenState = remember { mutableStateOf("") }
 
     fun analyzeAi() {
         val config = AiSettings.load(context)
@@ -377,8 +381,18 @@ fun CameraScreen(
                     val text = JSONObject(it).getString("text")
                     if (text.isNotBlank()) {
                         Log.d("Vosk", "onFinalResult: $text")
-                        recognizedSentences.add(text) // 添加完整句子
-                        if (AiSettings.load(context).autoAnalyze) analyzeAi()
+                        val chosen = aiLastChosenState.value
+                        val isOwnVoice = System.currentTimeMillis() <
+                            aiSuppressUntilState.value ||
+                            (chosen.isNotBlank() &&
+                                (chosen.contains(text) || text.contains(chosen)))
+                        if (isOwnVoice) {
+                            Log.d("Vosk", "ignore own spoken reply: $text")
+                        } else {
+                            recognizedSentences.add(text) // 添加完整句子
+                            // 常驻监听：对方说完一句就自动分析，循环往复
+                            if (AiSettings.load(context).autoAnalyze) analyzeAi()
+                        }
                         currentPartialText = "" // 清空部分结果
                         onRecognizedText(text, true)
                         bumpAffection()
@@ -873,8 +887,18 @@ fun CameraScreen(
         onAiOptionSelected = { option ->
             affectionState.value =
                 (affectionState.value + option.delta / 100f).coerceIn(0f, 1f)
+            // 新一轮：只保留自己选的回复作上下文，继续常驻监听下一句
+            recognizedSentences.clear()
             recognizedSentences.add("▶ " + option.text)
             aiOptionsState.value = emptyList()
+            aiLastChosenState.value = option.text
+            val speakMs = (2000L + option.text.length * 250L)
+                .coerceAtMost(9000L)
+            aiSuppressUntilState.value = System.currentTimeMillis() + speakMs
+            val config = AiSettings.load(context)
+            if (!config.autoAnalyze) {
+                AiSettings.save(context, config.copy(autoAnalyze = true))
+            }
         }
     )
 }
