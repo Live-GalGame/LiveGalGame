@@ -34,6 +34,13 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.jstone.livegalgame.ai.AiAnalyzer
+import com.jstone.livegalgame.ai.AiConfig
+import com.jstone.livegalgame.ai.AiOption
+import com.jstone.livegalgame.ai.AiSettings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -157,11 +164,12 @@ fun CameraScreen(
         }
     }
 
-    var affectionLevel by remember {
+    val affectionState = remember {
         val min = 1f / 3f
         val max = 2f / 3f
         mutableStateOf(min + Random.nextFloat() * (max - min))
     }
+    var affectionLevel by affectionState
     var flashAlpha by remember { mutableStateOf(0f) }
 
     LaunchedEffect(isInForeground) {
@@ -328,6 +336,37 @@ fun CameraScreen(
         }
     }
 
+    // --- 第三方 AI 分析 ---
+    val aiOptionsState = remember { mutableStateOf<List<AiOption>>(emptyList()) }
+    val aiLoadingState = remember { mutableStateOf(false) }
+    val aiErrorState = remember { mutableStateOf<String?>(null) }
+    var showAiSettings by remember { mutableStateOf(false) }
+
+    fun analyzeAi() {
+        val config = AiSettings.load(context)
+        if (config.apiKey.isBlank()) {
+            showAiSettings = true
+            return
+        }
+        if (aiLoadingState.value) return
+        aiLoadingState.value = true
+        aiErrorState.value = null
+        coroutineScope.launch {
+            try {
+                aiOptionsState.value = AiAnalyzer.analyze(
+                    config = config,
+                    sentences = recognizedSentences.toList(),
+                    affectionPercent = (affectionState.value * 100).roundToInt()
+                )
+            } catch (error: Exception) {
+                Log.e("AiAnalyzer", "analyze failed", error)
+                aiErrorState.value = error.message ?: "AI 分析失败"
+            } finally {
+                aiLoadingState.value = false
+            }
+        }
+    }
+
     // --- Vosk 监听器 (连续识别逻辑) ---
     val listener = object : RecognitionListener {
         override fun onFinalResult(hypothesis: String?) {
@@ -337,6 +376,7 @@ fun CameraScreen(
                     if (text.isNotBlank()) {
                         Log.d("Vosk", "onFinalResult: $text")
                         recognizedSentences.add(text) // 添加完整句子
+                        if (AiSettings.load(context).autoAnalyze) analyzeAi()
                         currentPartialText = "" // 清空部分结果
                         onRecognizedText(text, true)
                         bumpAffection()
@@ -620,6 +660,52 @@ fun CameraScreen(
         )
     }
 
+    if (showAiSettings) {
+        val saved = remember { AiSettings.load(context) }
+        var baseUrl by remember { mutableStateOf(saved.baseUrl) }
+        var modelName by remember { mutableStateOf(saved.model) }
+        var apiKey by remember { mutableStateOf(saved.apiKey) }
+        var autoAnalyze by remember { mutableStateOf(saved.autoAnalyze) }
+        AlertDialog(
+            onDismissRequest = { showAiSettings = false },
+            title = { Text("第三方 AI 设置") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("OpenAI 兼容接口即可，如 DeepSeek、智谱、OpenAI。Key 只存本机，只发往你填的地址。")
+                    OutlinedTextField(
+                        value = baseUrl, onValueChange = { baseUrl = it },
+                        label = { Text("接口地址") }, singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = modelName, onValueChange = { modelName = it },
+                        label = { Text("模型") }, singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = apiKey, onValueChange = { apiKey = it },
+                        label = { Text("API Key") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = autoAnalyze, onCheckedChange = { autoAnalyze = it })
+                        Text("每句说完自动分析")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    AiSettings.save(
+                        context,
+                        AiConfig(baseUrl.trim(), modelName.trim(), apiKey.trim(), autoAnalyze)
+                    )
+                    showAiSettings = false
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAiSettings = false }) { Text("取消") }
+            }
+        )
+    }
+
     CameraScreenContent(
         isLoading = isLoading,
         imageToShow = imageToShow,
@@ -637,7 +723,18 @@ fun CameraScreen(
             isIntervalDialogVisible = true
         },
         onTogglePreviewMode = ::togglePreviewMode,
-        flashAlpha = flashAlpha
+        flashAlpha = flashAlpha,
+        aiOptions = aiOptionsState.value,
+        aiLoading = aiLoadingState.value,
+        aiError = aiErrorState.value,
+        onAiAnalyze = ::analyzeAi,
+        onAiSettings = { showAiSettings = true },
+        onAiOptionSelected = { option ->
+            affectionState.value =
+                (affectionState.value + option.delta / 100f).coerceIn(0f, 1f)
+            recognizedSentences.add("▶ " + option.text)
+            aiOptionsState.value = emptyList()
+        }
     )
 }
 
@@ -658,7 +755,13 @@ private fun CameraScreenContent(
     onManageTriggers: () -> Unit = {},
     onAdjustInterval: () -> Unit = {},
     onTogglePreviewMode: () -> Unit = {},
-    flashAlpha: Float = 0f
+    flashAlpha: Float = 0f,
+    aiOptions: List<AiOption> = emptyList(),
+    aiLoading: Boolean = false,
+    aiError: String? = null,
+    onAiAnalyze: () -> Unit = {},
+    onAiSettings: () -> Unit = {},
+    onAiOptionSelected: (AiOption) -> Unit = {}
 ) {
     val context = LocalContext.current
     val hasChapterDrawable = remember(context) {
@@ -930,6 +1033,12 @@ private fun CameraScreenContent(
                     TextButton(onClick = { Log.d("CameraScreen", "Button 4 clicked") }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp), modifier = Modifier.height(btnHeight)) {
                         Text(text = "Q.LOAD", fontSize = 12.sp, color = Color.White)
                     }
+                    TextButton(onClick = onAiAnalyze, enabled = !aiLoading, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp), modifier = Modifier.height(btnHeight)) {
+                        Text(text = if (aiLoading) "AI分析中" else "AI分析", fontSize = 12.sp, color = Color(0xFFFFC857))
+                    }
+                    TextButton(onClick = onAiSettings, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp), modifier = Modifier.height(btnHeight)) {
+                        Text(text = "AI设置", fontSize = 12.sp, color = Color.White)
+                    }
 
                     // SVG 图像按钮（image2.svg 对应的资源名假定为 R.drawable.image2）
                     TextButton(onClick = {
@@ -973,6 +1082,44 @@ private fun CameraScreenContent(
                     TextButton(onClick = { Log.d("CameraScreen", "image9 clicked") }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp), modifier = Modifier.height(btnHeight)) {
                         Image(painter = painterResource(id = R.drawable.image9), contentDescription = "image9", modifier = Modifier.width(18.dp).height(18.dp), colorFilter = ColorFilter.tint(Color.White))
                     }
+            }
+        }
+
+        // AI 回复选项（右侧竖排，点选后按预测值增减好感度）
+        if (aiOptions.isNotEmpty() || aiError != null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 24.dp)
+                    .fillMaxWidth(0.45f)
+                    .zIndex(4f),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                aiError?.let { error ->
+                    Text(
+                        text = error,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        modifier = Modifier
+                            .background(Color(0xCC8B1E1E), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+                aiOptions.forEach { option ->
+                    TextButton(
+                        onClick = { onAiOptionSelected(option) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xCC083E2C), RoundedCornerShape(12.dp))
+                    ) {
+                        Text(
+                            text = option.text + "  (" +
+                                (if (option.delta >= 0) "+" else "") + option.delta + ")",
+                            color = Color.White,
+                            fontSize = 16.sp
+                        )
+                    }
+                }
             }
         }
 
@@ -1047,7 +1194,53 @@ fun CameraScreenPreview() {
         val placeholderBitmap = Bitmap.createBitmap(853, 480, Bitmap.Config.ARGB_8888).apply {
             eraseColor(android.graphics.Color.BLACK)
         }
-        CameraScreenContent(
+        if (showAiSettings) {
+        val saved = remember { AiSettings.load(context) }
+        var baseUrl by remember { mutableStateOf(saved.baseUrl) }
+        var modelName by remember { mutableStateOf(saved.model) }
+        var apiKey by remember { mutableStateOf(saved.apiKey) }
+        var autoAnalyze by remember { mutableStateOf(saved.autoAnalyze) }
+        AlertDialog(
+            onDismissRequest = { showAiSettings = false },
+            title = { Text("第三方 AI 设置") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("OpenAI 兼容接口即可，如 DeepSeek、智谱、OpenAI。Key 只存本机，只发往你填的地址。")
+                    OutlinedTextField(
+                        value = baseUrl, onValueChange = { baseUrl = it },
+                        label = { Text("接口地址") }, singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = modelName, onValueChange = { modelName = it },
+                        label = { Text("模型") }, singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = apiKey, onValueChange = { apiKey = it },
+                        label = { Text("API Key") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = autoAnalyze, onCheckedChange = { autoAnalyze = it })
+                        Text("每句说完自动分析")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    AiSettings.save(
+                        context,
+                        AiConfig(baseUrl.trim(), modelName.trim(), apiKey.trim(), autoAnalyze)
+                    )
+                    showAiSettings = false
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAiSettings = false }) { Text("取消") }
+            }
+        )
+    }
+
+    CameraScreenContent(
             isLoading = false,
             imageToShow = placeholderBitmap,
             captionToShow = "这是第一句已经识别完成的字幕。\n这是第二句，仍在识别中...",
