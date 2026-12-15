@@ -1,6 +1,7 @@
 import { buildSuggestionContext } from './suggestion-context-builder.js';
 import { createToonSuggestionStreamParser } from './toon-parser.js';
 import { renderPromptTemplate } from './prompt-manager.js';
+import { buildThinkingParams } from './llm-params.js';
 
 const MIN_SUGGESTION_COUNT = 2;
 const MAX_SUGGESTION_COUNT = 5;
@@ -151,8 +152,9 @@ export default class LLMSuggestionService {
       model: modelName,
       temperature: trigger === 'manual' ? 1.0 : 0.9,
       max_tokens: 4096,
-      reasoning_effort: "disabled", // 禁用 OpenAI 风格推理
-      thinking: { type: "disabled" }, // 禁用智谱/GLM 风格深度思考
+      // 按服务商传参：DeepSeek 不接受 reasoning_effort:"disabled"，
+      // 未知兼容端点不传额外参数，避免整单 400
+      ...buildThinkingParams(this.currentLLMConfig, modelName, 'off'),
       stream: true,
       messages: [
         {
@@ -665,8 +667,9 @@ export default class LLMSuggestionService {
       model: modelName,
       temperature: 0,
       max_tokens: 120,
-      reasoning_effort: "disabled", // 禁用 OpenAI 风格推理
-      thinking: { type: "disabled" }, // 禁用智谱/GLM 风格深度思考
+      // 按服务商传参：DeepSeek 不接受 reasoning_effort:"disabled"，
+      // 未知兼容端点不传额外参数，避免整单 400
+      ...buildThinkingParams(this.currentLLMConfig, modelName, 'off'),
       stream: true,
       messages: [
         {
