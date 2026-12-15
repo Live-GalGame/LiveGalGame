@@ -15,8 +15,8 @@ android {
         applicationId = "com.jstone.livegalgame"
         minSdk = 24
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.8.3"
+        versionCode = 6
+        versionName = "1.8.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
