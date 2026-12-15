@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateListOf
 import android.util.Log
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Image
@@ -142,7 +144,8 @@ fun CameraScreen(
     var timeRemainingSec by remember { mutableStateOf(updateIntervalMs / 1000f) }
     var isIntervalDialogVisible by remember { mutableStateOf(false) }
     var pendingIntervalSec by remember { mutableStateOf(updateIntervalMs / 1000f) }
-    var isRealtimePreview by remember { mutableStateOf(false) }
+    // 默认实时预览：定时拍 CG 是整活效果，但默认开会让人以为相机卡死
+    var isRealtimePreview by remember { mutableStateOf(true) }
     val minIntervalSec = 1f
     val maxIntervalSec = 10f
 
@@ -256,8 +259,27 @@ fun CameraScreen(
 
 
     // --- 相机设置 ---
-    val imageCapture = remember { ImageCapture.Builder().build() }
-    val previewView = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
+    val imageCapture = remember {
+        ImageCapture.Builder()
+            // 背景图不需要全分辨率：限 720p + 最小延迟，拍照和解码都快得多
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setResolutionSelector(ResolutionSelector.Builder()
+                .setResolutionStrategy(
+                    ResolutionStrategy(
+                        android.util.Size(1280, 720),
+                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                    )
+                )
+                .build())
+            .build()
+    }
+    val previewView = remember {
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            // SurfaceView 直出，比默认 TextureView 合成流畅得多
+            implementationMode = PreviewView.ImplementationMode.PERFORMANCE
+        }
+    }
 
     // --- BGM 控制 ---
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
@@ -414,7 +436,18 @@ fun CameraScreen(
         lifecycle.addObserver(observer)
         cameraProviderFuture.addListener({
             val cameraProvider = cameraProviderFuture.get()
-            val preview = CameraPreview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+            val preview = CameraPreview.Builder()
+                // 预览限 720p：屏幕上看不出差别，但帧率和发热好很多
+                .setResolutionSelector(ResolutionSelector.Builder()
+                .setResolutionStrategy(
+                    ResolutionStrategy(
+                        android.util.Size(1280, 720),
+                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                    )
+                )
+                .build())
+                .build()
+                .also { it.setSurfaceProvider(previewView.surfaceProvider) }
             val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
             try {
                 cameraProvider.unbindAll()
@@ -507,9 +540,12 @@ fun CameraScreen(
             while (isActive && elapsed < updateIntervalMs) {
                 delay(stepMs)
                 elapsed += stepMs
-                val remaining = (updateIntervalMs - elapsed).coerceAtLeast(0L)
-                progress = (elapsed.toFloat() / updateIntervalMs.toFloat()).coerceIn(0f, 1f)
-                timeRemainingSec = remaining / 1000f
+                // 实时模式不刷进度状态，避免每 100ms 触发整屏重组压相机帧率
+                if (shouldCaptureStills) {
+                    val remaining = (updateIntervalMs - elapsed).coerceAtLeast(0L)
+                    progress = (elapsed.toFloat() / updateIntervalMs.toFloat()).coerceIn(0f, 1f)
+                    timeRemainingSec = remaining / 1000f
+                }
             }
 
             if (!isActive) break
