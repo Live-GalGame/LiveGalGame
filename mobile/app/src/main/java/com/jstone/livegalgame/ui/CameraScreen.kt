@@ -446,10 +446,10 @@ fun CameraScreen(
                             aiPartialJobState.value?.cancel()
                             aiPartialJobState.value = coroutineScope.launch {
                                 delay(700)
-                                if (currentPartialText == partialText) {
-                                    aiLastPartialState.value = partialText
-                                    analyzeAi(extraSentence = partialText)
-                                }
+                                // 注意：停顿时 Vosk 会把 partial 清空，
+                                // 不能要求它还等于当前值，否则永远不触发
+                                aiLastPartialState.value = partialText
+                                analyzeAi(extraSentence = partialText)
                             }
                         }
                     }
@@ -923,7 +923,9 @@ fun CameraScreen(
         aiOptions = aiOptionsState.value,
         aiLoading = aiLoadingState.value,
         aiError = aiErrorState.value,
-        onAiAnalyze = { analyzeAi(manual = true) },
+        onAiAnalyze = {
+            analyzeAi(manual = true, extraSentence = currentPartialText)
+        },
         onAiSettings = { showAiSettings = true },
         onAiOptionSelected = { option ->
             affectionState.value =
