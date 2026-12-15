@@ -664,66 +664,187 @@ fun CameraScreen(
 
     if (showAiSettings) {
         val saved = remember { AiSettings.load(context) }
+        var protocol by remember { mutableStateOf(saved.protocol) }
         var baseUrl by remember { mutableStateOf(saved.baseUrl) }
         var modelName by remember { mutableStateOf(saved.model) }
         var apiKey by remember { mutableStateOf(saved.apiKey) }
         var autoAnalyze by remember { mutableStateOf(saved.autoAnalyze) }
-        AlertDialog(
+        var showKey by remember { mutableStateOf(false) }
+        var fetching by remember { mutableStateOf(false) }
+        var fetchedModels by remember { mutableStateOf<List<String>>(emptyList()) }
+        var fetchError by remember { mutableStateOf<String?>(null) }
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        val dialogScope = rememberCoroutineScope()
+
+        fun currentConfig() = AiConfig(
+            protocol, baseUrl.trim(), modelName.trim(), apiKey.trim(), autoAnalyze
+        )
+
+        // 全屏可滚动设置页：横屏下小弹窗会把字段挤出屏幕，根本没法填
+        androidx.compose.ui.window.Dialog(
             onDismissRequest = { showAiSettings = false },
-            title = { Text("第三方 AI 设置") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("选一家，只填 Key 就行；地址和模型自动带好。")
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xF2141A22))
+                    .padding(horizontal = 32.dp, vertical = 16.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("添加 AI 渠道", color = Color.White, fontSize = 22.sp)
+                    Text("兼容协议", color = Color(0xFF9FB3C8), fontSize = 14.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "openai" to "OpenAI",
+                            "anthropic" to "Anthropic",
+                            "responses" to "Responses"
+                        ).forEach { (value, label) ->
+                            TextButton(
+                                onClick = { protocol = value },
+                                modifier = Modifier.background(
+                                    if (protocol == value) Color(0xFF3A4A5E)
+                                    else Color(0xFF232D3A),
+                                    RoundedCornerShape(20.dp)
+                                )
+                            ) {
+                                Text(label, color = Color.White, fontSize = 15.sp)
+                            }
+                        }
+                    }
+                    Text("常用预设（选完只填 Key）", color = Color(0xFF9FB3C8), fontSize = 14.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
                             "DeepSeek" to ("https://api.deepseek.com/v1" to "deepseek-chat"),
                             "智谱" to ("https://open.bigmodel.cn/api/paas/v4" to "glm-4-flash"),
                             "OpenAI" to ("https://api.openai.com/v1" to "gpt-4o-mini")
                         ).forEach { (name, preset) ->
-                            TextButton(onClick = {
-                                baseUrl = preset.first
-                                modelName = preset.second
-                            }) {
-                                Text(
-                                    name,
-                                    color = if (baseUrl == preset.first)
-                                        Color(0xFF083E2C) else Color.Gray
+                            TextButton(
+                                onClick = {
+                                    protocol = "openai"
+                                    baseUrl = preset.first
+                                    modelName = preset.second
+                                },
+                                modifier = Modifier.background(
+                                    if (baseUrl == preset.first) Color(0xFF3A4A5E)
+                                    else Color(0xFF232D3A),
+                                    RoundedCornerShape(20.dp)
                                 )
+                            ) {
+                                Text(name, color = Color.White, fontSize = 15.sp)
                             }
                         }
                     }
                     OutlinedTextField(
                         value = baseUrl, onValueChange = { baseUrl = it },
-                        label = { Text("接口地址") }, singleLine = true
+                        label = { Text("Base URL") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = modelName, onValueChange = { modelName = it },
-                        label = { Text("模型") }, singleLine = true
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = apiKey, onValueChange = { apiKey = it },
+                            label = { Text("API Key") }, singleLine = true,
+                            visualTransformation = if (showKey) {
+                                androidx.compose.ui.text.input.VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = {
+                            clipboard.getText()?.text?.let { apiKey = it.trim() }
+                        }) { Text("粘贴", color = Color(0xFF8AB4F8)) }
+                        TextButton(onClick = { showKey = !showKey }) {
+                            Text(if (showKey) "隐藏" else "显示", color = Color(0xFF8AB4F8))
+                        }
+                    }
+                    Text(
+                        "Key 只存本机，只发往上面填的地址。",
+                        color = Color(0xFF9FB3C8), fontSize = 13.sp
                     )
-                    OutlinedTextField(
-                        value = apiKey, onValueChange = { apiKey = it },
-                        label = { Text("API Key") }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation()
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = modelName, onValueChange = { modelName = it },
+                            label = { Text("模型（可手动填）") }, singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            enabled = !fetching,
+                            onClick = {
+                                fetching = true
+                                fetchError = null
+                                dialogScope.launch {
+                                    try {
+                                        fetchedModels =
+                                            AiAnalyzer.fetchModels(currentConfig())
+                                    } catch (error: Exception) {
+                                        fetchError = error.message ?: "获取模型失败"
+                                    } finally {
+                                        fetching = false
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(
+                                if (fetching) "获取中…" else "获取模型",
+                                color = Color(0xFF8AB4F8)
+                            )
+                        }
+                    }
+                    fetchError?.let {
+                        Text(it, color = Color(0xFFFF8A80), fontSize = 13.sp)
+                    }
+                    fetchedModels.forEach { fetched ->
+                        TextButton(
+                            onClick = { modelName = fetched },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (modelName == fetched) Color(0xFF3A4A5E)
+                                    else Color(0xFF232D3A),
+                                    RoundedCornerShape(10.dp)
+                                )
+                        ) {
+                            Text(fetched, color = Color.White, fontSize = 15.sp)
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = autoAnalyze, onCheckedChange = { autoAnalyze = it })
-                        Text("每句说完自动分析")
+                        Checkbox(
+                            checked = autoAnalyze,
+                            onCheckedChange = { autoAnalyze = it }
+                        )
+                        Text("每句说完自动分析", color = Color.White)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = { showAiSettings = false }) {
+                            Text("取消", color = Color.White)
+                        }
+                        TextButton(onClick = {
+                            AiSettings.save(context, currentConfig())
+                            showAiSettings = false
+                        }) {
+                            Text("保存", color = Color(0xFF8AB4F8), fontSize = 17.sp)
+                        }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    AiSettings.save(
-                        context,
-                        AiConfig(baseUrl.trim(), modelName.trim(), apiKey.trim(), autoAnalyze)
-                    )
-                    showAiSettings = false
-                }) { Text("保存") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAiSettings = false }) { Text("取消") }
             }
-        )
+        }
     }
 
     CameraScreenContent(
