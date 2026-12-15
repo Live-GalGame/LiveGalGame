@@ -7,6 +7,7 @@ import os
 import sys
 import json
 import argparse
+import time
 import traceback
 
 # ==============================================================================
@@ -99,6 +100,21 @@ def main():
         offline_model_dir = "damo/speech_paraformer-large-vad-punc_asr_nat-zh-cn-16k-common-vocab8404-onnx"
         use_quantize = True
 
+    def download_with_retry(label, fn, attempts=3):
+        # 模型下载偶发失败（见 issue #60 的 9009 报错）：自动重试，
+        # 失败时报清是哪一步，而不是把底层错误原样抛给用户
+        last_exc = None
+        for attempt in range(1, attempts + 1):
+            try:
+                return fn()
+            except Exception as exc:
+                last_exc = exc
+                if attempt < attempts:
+                    emit("manifest", modelId=args.model_id,
+                         message=f"{label} 下载失败（{exc}），{attempt * 3} 秒后重试 {attempt}/{attempts - 1}...")
+                    time.sleep(attempt * 3)
+        raise RuntimeError(f"{label} 下载失败（已重试 {attempts} 次）: {last_exc}") from last_exc
+
     try:
         from funasr_onnx.vad_bin import Fsmn_vad
         from funasr_onnx.paraformer_online_bin import Paraformer as ParaformerOnline
@@ -107,19 +123,19 @@ def main():
         
         # 1. 下载 VAD
         emit("manifest", modelId=args.model_id, message=f"正在下载 VAD 模型: {vad_model_dir} (1/4)")
-        Fsmn_vad(model_dir=vad_model_dir, quantize=use_quantize)
+        download_with_retry("VAD 模型", lambda: Fsmn_vad(model_dir=vad_model_dir, quantize=use_quantize))
         
         # 2. 下载 Online
         emit("manifest", modelId=args.model_id, message=f"正在下载流式模型: {online_model_dir} (2/4)")
-        ParaformerOnline(model_dir=online_model_dir, batch_size=1, quantize=use_quantize, intra_op_num_threads=1)
+        download_with_retry("流式模型", lambda: ParaformerOnline(model_dir=online_model_dir, batch_size=1, quantize=use_quantize, intra_op_num_threads=1))
         
         # 3. 下载 Offline
         emit("manifest", modelId=args.model_id, message=f"正在下载离线模型: {offline_model_dir} (3/4)")
-        ParaformerOffline(model_dir=offline_model_dir, batch_size=1, quantize=use_quantize, intra_op_num_threads=1)
+        download_with_retry("离线模型", lambda: ParaformerOffline(model_dir=offline_model_dir, batch_size=1, quantize=use_quantize, intra_op_num_threads=1))
 
         # 4. 下载 Punc
         emit("manifest", modelId=args.model_id, message=f"正在下载标点模型: {punc_model_dir} (4/4)")
-        CT_Transformer(model_dir=punc_model_dir, quantize=use_quantize, intra_op_num_threads=1)
+        download_with_retry("标点模型", lambda: CT_Transformer(model_dir=punc_model_dir, quantize=use_quantize, intra_op_num_threads=1))
 
         emit(
             "completed",
