@@ -671,7 +671,25 @@ fun CameraScreen(
             title = { Text("第三方 AI 设置") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("OpenAI 兼容接口即可，如 DeepSeek、智谱、OpenAI。Key 只存本机，只发往你填的地址。")
+                    Text("选一家，只填 Key 就行；地址和模型自动带好。")
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(
+                            "DeepSeek" to ("https://api.deepseek.com/v1" to "deepseek-chat"),
+                            "智谱" to ("https://open.bigmodel.cn/api/paas/v4" to "glm-4-flash"),
+                            "OpenAI" to ("https://api.openai.com/v1" to "gpt-4o-mini")
+                        ).forEach { (name, preset) ->
+                            TextButton(onClick = {
+                                baseUrl = preset.first
+                                modelName = preset.second
+                            }) {
+                                Text(
+                                    name,
+                                    color = if (baseUrl == preset.first)
+                                        Color(0xFF083E2C) else Color.Gray
+                                )
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = baseUrl, onValueChange = { baseUrl = it },
                         label = { Text("接口地址") }, singleLine = true
