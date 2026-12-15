@@ -346,6 +346,10 @@ fun CameraScreen(
     // 选完回复后自己会把这句说出口：这段时间识别到的多半是自己的声音，
     // 要忽略，否则会把自己的回复当成对方的话再分析一遍
     val aiSuppressUntilState = remember { mutableStateOf(0L) }
+    // 选项已给出、等使用者开口回答：这期间听到的下一句就是使用者的回答，
+    // 说完即关闭选项（不管他说的是不是选项里的话），然后继续听对方
+    val aiAwaitingReplyState = remember { mutableStateOf(false) }
+    val aiGenerationState = remember { mutableStateOf(0) }
     val aiLastChosenState = remember { mutableStateOf("") }
 
     // 启动应用就自动开启常驻分析（填过 Key 的情况下）
@@ -366,7 +370,7 @@ fun CameraScreen(
         // 还没听到对方说话时不分析：刚开机上下文为空，
         // AI 只会编一堆没头没尾的选项（如截图里那种）
         val hasRealSentence = recognizedSentences.any {
-            !it.startsWith("▶") && it.trim().length >= 2
+            !it.startsWith("▶") && it.isNotBlank()
         }
         if (!hasRealSentence) {
             if (manual) aiErrorState.value = "还没听到对方说话，先等一句"
@@ -374,13 +378,19 @@ fun CameraScreen(
         }
         aiLoadingState.value = true
         aiErrorState.value = null
+        aiAwaitingReplyState.value = true
+        val generation = ++aiGenerationState.value
         coroutineScope.launch {
             try {
-                aiOptionsState.value = AiAnalyzer.analyze(
+                val options = AiAnalyzer.analyze(
                     config = config,
                     sentences = recognizedSentences.toList(),
                     affectionPercent = (affectionState.value * 100).roundToInt()
                 )
+                // 使用者已经开口回答了，这批选项作废，不再弹出
+                if (generation == aiGenerationState.value) {
+                    aiOptionsState.value = options
+                }
             } catch (error: Exception) {
                 Log.e("AiAnalyzer", "analyze failed", error)
                 aiErrorState.value = error.message ?: "AI 分析失败"
@@ -403,14 +413,25 @@ fun CameraScreen(
                             aiSuppressUntilState.value ||
                             (chosen.isNotBlank() &&
                                 (chosen.contains(text) || text.contains(chosen)))
-                        if (isOwnVoice) {
-                            Log.d("Vosk", "ignore own spoken reply: $text")
-                        } else {
-                            recognizedSentences.add(text) // 添加完整句子
-                            // 常驻监听：对方说完一句就自动分析，循环往复
-                            // 太短的多半是噪音误识别，不触发
-                            if (text.trim().length >= 2 &&
-                                AiSettings.load(context).autoAnalyze) analyzeAi()
+                        when {
+                            isOwnVoice ->
+                                Log.d("Vosk", "ignore own spoken reply: $text")
+                            aiAwaitingReplyState.value && text.isNotBlank() -> {
+                                // 使用者说完回答了：关闭当前选项，继续听对方下一句
+                                Log.d("Vosk", "user replied, close options: $text")
+                                aiAwaitingReplyState.value = false
+                                aiGenerationState.value++
+                                aiOptionsState.value = emptyList()
+                                aiErrorState.value = null
+                                recognizedSentences.clear()
+                                recognizedSentences.add("▶ " + text)
+                            }
+                            else -> {
+                                recognizedSentences.add(text) // 添加完整句子
+                                // 除使用者的话外，只要听到内容就给出回答选项
+                                if (text.isNotBlank() &&
+                                    AiSettings.load(context).autoAnalyze) analyzeAi()
+                            }
                         }
                         currentPartialText = "" // 清空部分结果
                         onRecognizedText(text, true)
@@ -910,6 +931,8 @@ fun CameraScreen(
             recognizedSentences.clear()
             recognizedSentences.add("▶ " + option.text)
             aiOptionsState.value = emptyList()
+            aiAwaitingReplyState.value = false
+            aiGenerationState.value++
             aiLastChosenState.value = option.text
             val speakMs = (2000L + option.text.length * 250L)
                 .coerceAtMost(9000L)
