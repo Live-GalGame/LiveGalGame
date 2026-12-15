@@ -48,10 +48,26 @@ object Utils {
                     buffer.get(bytes)
                     imageProxy.close()
 
-                    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    // 先读尺寸再降采样解码：背景图最长边 1280 足够，
+                    // 避免全分辨率 JPEG 解码 + 旋转把帧率拖垮
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    var sampleSize = 1
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / (sampleSize * 2) >= 1280) {
+                        sampleSize *= 2
+                    }
+                    val bitmap = BitmapFactory.decodeByteArray(
+                        bytes, 0, bytes.size,
+                        BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                    )
                     if (bitmap != null) {
-                        val matrix = Matrix().apply { postRotate(rotationDegrees.toFloat()) }
-                        val rotatedBitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                        val rotatedBitmap = if (rotationDegrees == 0) {
+                            bitmap
+                        } else {
+                            val matrix = Matrix().apply { postRotate(rotationDegrees.toFloat()) }
+                            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                                .also { if (it != bitmap) bitmap.recycle() }
+                        }
                         mainHandler.post { onImageCaptured(rotatedBitmap) }
                     } else {
                         val exception = ImageCaptureException(ImageCapture.ERROR_UNKNOWN, "Failed to decode bitmap", null)
