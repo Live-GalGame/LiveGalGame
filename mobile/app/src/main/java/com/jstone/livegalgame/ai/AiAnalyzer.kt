@@ -21,7 +21,8 @@ data class AiConfig(
     val baseUrl: String = "https://api.deepseek.com/v1",
     val model: String = "deepseek-chat",
     val apiKey: String = "",
-    val autoAnalyze: Boolean = false
+    // 默认常驻监听：对方每说完一句自动分析，选完回复继续听下一句
+    val autoAnalyze: Boolean = true
 )
 
 data class AiOption(val text: String, val delta: Int)
@@ -36,7 +37,7 @@ object AiSettings {
             baseUrl = prefs.getString("base_url", null) ?: AiConfig().baseUrl,
             model = prefs.getString("model", null) ?: AiConfig().model,
             apiKey = prefs.getString("api_key", null) ?: "",
-            autoAnalyze = prefs.getBoolean("auto_analyze", false)
+            autoAnalyze = prefs.getBoolean("auto_analyze", true)
         )
     }
 
