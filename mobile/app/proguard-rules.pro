@@ -19,3 +19,10 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Vosk / JNA 通过反射和 JNI 访问，R8 混淆后会崩，必须保留
+-keep class org.vosk.** { *; }
+-keep class com.sun.jna.** { *; }
+-keepclassmembers class * extends com.sun.jna.Structure { *; }
+-dontwarn com.sun.jna.**
+-dontwarn org.vosk.**
