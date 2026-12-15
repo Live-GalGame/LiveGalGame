@@ -1194,53 +1194,7 @@ fun CameraScreenPreview() {
         val placeholderBitmap = Bitmap.createBitmap(853, 480, Bitmap.Config.ARGB_8888).apply {
             eraseColor(android.graphics.Color.BLACK)
         }
-        if (showAiSettings) {
-        val saved = remember { AiSettings.load(context) }
-        var baseUrl by remember { mutableStateOf(saved.baseUrl) }
-        var modelName by remember { mutableStateOf(saved.model) }
-        var apiKey by remember { mutableStateOf(saved.apiKey) }
-        var autoAnalyze by remember { mutableStateOf(saved.autoAnalyze) }
-        AlertDialog(
-            onDismissRequest = { showAiSettings = false },
-            title = { Text("第三方 AI 设置") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("OpenAI 兼容接口即可，如 DeepSeek、智谱、OpenAI。Key 只存本机，只发往你填的地址。")
-                    OutlinedTextField(
-                        value = baseUrl, onValueChange = { baseUrl = it },
-                        label = { Text("接口地址") }, singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = modelName, onValueChange = { modelName = it },
-                        label = { Text("模型") }, singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = apiKey, onValueChange = { apiKey = it },
-                        label = { Text("API Key") }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation()
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = autoAnalyze, onCheckedChange = { autoAnalyze = it })
-                        Text("每句说完自动分析")
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    AiSettings.save(
-                        context,
-                        AiConfig(baseUrl.trim(), modelName.trim(), apiKey.trim(), autoAnalyze)
-                    )
-                    showAiSettings = false
-                }) { Text("保存") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAiSettings = false }) { Text("取消") }
-            }
-        )
-    }
-
-    CameraScreenContent(
+        CameraScreenContent(
             isLoading = false,
             imageToShow = placeholderBitmap,
             captionToShow = "这是第一句已经识别完成的字幕。\n这是第二句，仍在识别中...",
