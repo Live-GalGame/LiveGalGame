@@ -28,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-15
             platform: mac
             arch: arm64
             python: python3.10
@@ -96,6 +96,13 @@ jobs:
           else
             pnpm run build:win -- --${{ matrix.arch }}
           fi
+
+      - name: Verify macOS disk images
+        if: matrix.platform == 'mac'
+        run: |
+          for image in release/*.dmg; do
+            hdiutil verify "$image"
+          done
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
