@@ -1,6 +1,7 @@
 import { buildSuggestionContext } from './suggestion-context-builder.js';
 import { createToonSuggestionStreamParser } from './toon-parser.js';
 import { renderPromptTemplate } from './prompt-manager.js';
+import { chatParams } from '../../shared/chat-params.js';
 
 const MIN_SUGGESTION_COUNT = 2;
 const MAX_SUGGESTION_COUNT = 5;
@@ -148,11 +149,9 @@ export default class LLMSuggestionService {
     });
 
     const requestParams = {
-      model: modelName,
-      temperature: trigger === 'manual' ? 1.0 : 0.9,
-      max_tokens: 4096,
-      reasoning_effort: "disabled", // 禁用 OpenAI 风格推理
-      thinking: { type: "disabled" }, // 禁用智谱/GLM 风格深度思考
+      ...chatParams(client.baseURL, {
+        model: modelName, maxTokens: 4096, temperature: trigger === 'manual' ? 1 : 0.9
+      }),
       stream: true,
       messages: [
         {
@@ -662,11 +661,7 @@ export default class LLMSuggestionService {
     });
 
     const requestParams = {
-      model: modelName,
-      temperature: 0,
-      max_tokens: 120,
-      reasoning_effort: "disabled", // 禁用 OpenAI 风格推理
-      thinking: { type: "disabled" }, // 禁用智谱/GLM 风格深度思考
+      ...chatParams(client.baseURL, { model: modelName, maxTokens: 120, temperature: 0 }),
       stream: true,
       messages: [
         {

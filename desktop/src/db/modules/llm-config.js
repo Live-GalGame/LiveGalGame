@@ -1,3 +1,5 @@
+import { chatParams } from '../../shared/chat-params.js';
+
 export default function LLMConfigManager(BaseClass) {
   return class extends BaseClass {
     normalizeFeatureKey(feature) {
@@ -222,10 +224,10 @@ export default function LLMConfigManager(BaseClass) {
         const client = new OpenAI(clientConfig);
         timeoutMs = this.normalizeTimeoutMs(configData.timeout_ms, null);
         requestParams = {
-          model: configData.model_name || 'gpt-4o-mini',
-          messages: [{ role: 'user', content: 'test' }],
-          max_tokens: 1,
-          temperature: 0
+          ...chatParams(client.baseURL, {
+            model: configData.model_name || 'gpt-4o-mini', maxTokens: 1, temperature: 0
+          }),
+          messages: [{ role: 'user', content: 'test' }]
         };
 
         console.log('LLM Connection Test Debug Info:', {

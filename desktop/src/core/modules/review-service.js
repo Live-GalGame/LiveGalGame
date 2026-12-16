@@ -1,4 +1,5 @@
 import { renderPromptTemplate } from './prompt-manager.js';
+import { chatParams } from '../../shared/chat-params.js';
 
 const DEFAULT_REVIEW_TIMEOUT_MS = 1000 * 20;
 
@@ -612,11 +613,11 @@ export default class ReviewService {
         try {
             resetTimer(); // 初始请求开始计时
             const stream = await client.chat.completions.create({
-                model: this.currentLLMConfig.model_name,
+                ...chatParams(client.baseURL, {
+                    model: this.currentLLMConfig.model_name, maxTokens: 20000, review: true
+                }),
                 messages: [{ role: 'user', content: prompt }],
-                max_tokens: 20000, // 按 200k context 来，给足输出空间
-                stream: true,
-                thinking: { type: 'enabled' }  // 启用 GLM-4.7 深度思考
+                stream: true
             }, { signal: controller.signal });
 
             let chunkCount = 0;
